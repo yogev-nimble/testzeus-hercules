@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -555,6 +556,16 @@ def pytest_sessionfinish(session):
 """
 
 
+def _sandboxless(chromium: str, tmp_path: Path) -> str:
+    # Linux CI runners cannot give Chrome its sandbox (it aborts at start), so start it without one, as Playwright does by default.
+    if not sys.platform.startswith("linux"):
+        return chromium
+    wrapper = tmp_path / "chromium-no-sandbox"
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(chromium)} --no-sandbox "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    return str(wrapper)
+
+
 def _local_project(tmp_path: Path, test_code: str) -> tuple[Path, dict[str, str], Path, Path]:
     project, temp, marks = tmp_path / "project", tmp_path / "tmp", tmp_path / "marks"
     for folder in (project / "tests", temp, marks, tmp_path / "home"):
@@ -568,7 +579,7 @@ def _local_project(tmp_path: Path, test_code: str) -> tuple[Path, dict[str, str]
         "HOME": str(tmp_path / "home"),
         "TMPDIR": str(temp),
         BACKEND_ENV: "local",
-        "CHROME_PATH": require_chromium(),
+        "CHROME_PATH": _sandboxless(require_chromium(), tmp_path),
         "MARK_DIR": str(marks),
         "PYTHONDONTWRITEBYTECODE": "1",
     }
